@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+env/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+文件列表.txt
+
+# Large data files
+data/raw/
+data/processed/
+data/train/
+data/dev/
+data/test/
+
+# KB artifacts
+data/kb/*.npy
+data/kb/*.faiss
+data/kb/*.index
+data/kb/*.pkl
+
+# Model checkpoints
+checkpoints/
+outputs/
+runs/
+wandb/
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+
+# Secrets
+.env
+.env.*
+*.key
+config.local.yaml
+secrets.yaml

@@ -1,0 +1,27 @@
+{
+  "total_selected": 50,
+  "type_distribution": {
+    "tool_call": 20,
+    "direct_answer": 20,
+    "error_recovery": 10
+  },
+  "task_type_distribution": {
+    "retrieval_needed": 17,
+    "direct_answer": 20,
+    "error_recovery_candidate": 10,
+    "calculation_needed": 3
+  },
+  "source_label_distribution": {
+    "男性健康科": 2,
+    "神经科学": 2,
+    "儿科": 7,
+    "妇产科": 13,
+    "中医科": 2,
+    "内科": 7,
+    "口腔科": 1,
+    "外科": 3,
+    "皮肤性病科": 8,
+    "眼耳鼻喉科": 3,
+    "肿瘤科": 2
+  }
+}

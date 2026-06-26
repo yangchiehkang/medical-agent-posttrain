@@ -1,0 +1,31 @@
+{
+  "total_samples": 200,
+  "type_distribution": {
+    "tool_call": 160,
+    "direct_answer": 28,
+    "error_recovery": 12
+  },
+  "task_type_distribution": {
+    "retrieval_needed": 119,
+    "calculation_needed": 41,
+    "direct_answer": 28,
+    "error_recovery_candidate": 12
+  },
+  "source_label_distribution": {
+    "皮肤性病科": 32,
+    "内科": 31,
+    "妇产科": 39,
+    "神经科学": 5,
+    "外科": 14,
+    "男性健康科": 10,
+    "儿科": 27,
+    "眼耳鼻喉科": 13,
+    "肿瘤科": 10,
+    "口腔科": 3,
+    "中医科": 5,
+    "感染与免疫科": 7,
+    "心理科学": 2,
+    "其他": 1,
+    "生殖健康科": 1
+  }
+}
