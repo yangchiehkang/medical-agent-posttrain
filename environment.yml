@@ -169,4 +169,3 @@ dependencies:
       - widgetsnbextension==4.0.15
       - xxhash==3.6.0
       - yarl==1.23.0
-prefix: C:\Users\Lenovo\anaconda3\envs\med-agent

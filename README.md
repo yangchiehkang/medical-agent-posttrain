@@ -43,12 +43,7 @@ A custom ReAct-style inference loop is implemented to parse model actions, execu
 medical-agent-posttrain/
 ├─ data/
 │  ├─ agent/          # Agent-style training data
-│  ├─ dev/            # Development data
-│  ├─ kb/             # Local medical knowledge base artifacts
-│  ├─ processed/      # Processed QA data
-│  ├─ raw/            # Raw medical QA data
-│  ├─ test/           # Test data
-│  └─ train/          # Training data
+│  └─ kb/             # Local knowledge base index metadata (IDs only)
 │
 ├─ scripts/
 │  ├─ download_dataset.py
@@ -57,6 +52,7 @@ medical-agent-posttrain/
 │  ├─ build_prompt_data.py
 │  ├─ build_agent_data.py
 │  ├─ build_kb.py
+│  ├─ rebuild_kb_text.py
 │  └─ select_manual_refine_candidates.py
 │
 ├─ tools/
@@ -65,13 +61,16 @@ medical-agent-posttrain/
 │  ├─ kb_retriever.py
 │  └─ __init__.py
 │
-├─ logs/
-│  └─ experiment_log.md
-│
+├─ NLP_Assignment3_225010280.ipynb   # Colab training + evaluation notebook
 ├─ environment.yml
 ├─ requirements.txt
+├─ LICENSE
 └─ README.md
 ```
+
+`data/raw/`, `data/processed/`, `data/train/`, `data/dev/`, `data/test/`, `logs/`
+and `outputs/` are produced locally by the scripts above and are excluded from
+the repository by `.gitignore`.
 
 ---
 
@@ -178,12 +177,11 @@ q_proj, k_proj, v_proj, o_proj, up_proj, down_proj, gate_proj
 
 ## Dataset
 
-The fine-tuning corpus contains approximately **1,200 agent-style training samples**.
-
-| Split | Size |
-|---|---:|
-| Training | 1,100 |
-| Development / inspection | 100 |
+The fine-tuning corpus contains **200 agent-style trajectories**
+(`data/agent/agent_train_seed.jsonl`). All 200 are used for training; there is
+no held-out development or test split. A separate file of **50** manual-refinement
+candidates (`data/agent/manual_refine_candidates.jsonl`) is used for qualitative
+inspection only and is not a validation set.
 
 The final executable evaluation uses a small representative benchmark of five manually selected Chinese medical tasks covering:
 
@@ -199,23 +197,42 @@ The raw dataset and large generated artifacts are not included in the public rep
 
 ## Evaluation
 
-The project evaluates agent behavior using the following metrics:
+### Scoring rubric
 
-- Format compliance rate
-- Tool-use accuracy
-- Task completion rate
-- Final-answer correctness
-- Error recovery completion
-- Average reasoning steps
+The metric names below are convenient labels for a set of deliberately shallow,
+string-level checks. The table states what the evaluation code in
+`NLP_Assignment3_225010280.ipynb` actually tests, so the numbers are not read as
+stronger claims than they support.
+
+| Metric | What the code actually checks |
+|---|---|
+| Format compliance rate | A trajectory is non-compliant only if a generation round contains **neither** an `Action:` line **nor** a `Final Answer:` line. A single `Action:` line is sufficient to pass. The Thought / Action / Observation / Final Answer structure is **not** validated. |
+| Task completion rate | The regex `Final Answer:\s*(.*)` matches anything. |
+| Tool-use accuracy | A tool call counts as invalid **only** if the returned observation string starts with `Error`. Retrieval relevance and arithmetic correctness are **not** checked. The denominator is the **total number of tool calls across all queries** (6), not the number of queries (5). |
+| Final-answer correctness | `all(keyword in final_answer for keyword in gold_keywords)` — plain substring containment, no semantic judgement. |
+| Average steps | Counts **generation rounds**, not tool calls. One round that emits two `Action:` lines still counts as one step, which is why average steps is 1.0 while six tool calls were executed. |
+| Error recovery completion | Task completion restricted to the single `error_recovery` query. |
+
+Evaluation conditions: **n = 5 queries, greedy decoding (`do_sample=False`), no
+random seed set, a single run, no repetitions and therefore no variance
+estimate.** The aggregation helpers `summarize_results` and `print_summary` are
+called by the notebook but their defining cell is not present in it; the table
+above was reconstructed from the per-query metrics that `run_agent` records.
 
 ### Comparison with Base Model
 
 | Model | Format Compliance | Tool Accuracy | Completion | Correctness |
 |---|---:|---:|---:|---:|
-| Base Qwen2.5-3B-Instruct | 40.0% | 33.3% | 80.0% | 60.0% |
+| Base Qwen2.5-3B-Instruct † | 40.0% | 33.3% | 80.0% | 60.0% |
 | Post-trained Model | 100.0% | 83.3% | 100.0% | 80.0% |
 
-The post-trained model shows clear improvement in structured agent behavior, especially in format compliance, tool-use accuracy, and task completion.
+† Base-model numbers were produced by an evaluation run whose code is not
+included in this repository and cannot be reproduced from the published code.
+
+The post-trained model's absolute scores on format compliance, tool-use accuracy
+and task completion are reported above and in the next section; because the
+base-model row is not reproducible from this repository, no causal claim about
+the effect of post-training is made here.
 
 ---
 
@@ -249,12 +266,55 @@ The evaluation set includes tasks such as:
 
 ## Key Findings
 
-- Agent post-training greatly improves structured output behavior.
-- The model learns to follow the Thought / Action / Observation / Final Answer protocol.
-- Tool-use accuracy improves compared with the base model.
-- The model can use local retrieval to produce more grounded medical answers.
-- The model can recover from weak retrieval by giving cautious fallback responses.
-- The main remaining weaknesses are dosage calculation, multi-step reasoning, and fully valid tool-call argument generation.
+- On all five evaluation queries the post-trained model emitted a parseable
+  `Action:` or `Final Answer:` line and reached a final answer.
+- The model produces output in the Thought / Action / Observation / Final Answer
+  shape it was trained on.
+- One of six tool calls was malformed: the model emitted a bare
+  `retrieve_medical_knowledge` with no arguments, which raised a `TypeError`.
+- The model produced cautious fallback answers when retrieval returned nothing
+  useful, referring the user to a physician or pharmacist.
+- Dosage calculation remains the clearest failure: on the one calculation query
+  the model computed `(25+50)/3` instead of the required `25*30/3` to `50*30/3`
+  range, and answered 41.67–83.33 mg where the correct range is 250–500 mg.
+- These observations come from a single greedy run over five queries. They
+  describe the behaviour of one checkpoint on one small benchmark and should not
+  be read as a measurement of what post-training causes.
+
+---
+
+## Limitations
+
+**Displayed observations are not always the tool's real output.** The agent loop
+in `run_agent` logs the model's own generated text whenever that text already
+contains an `Observation:` line, and discards the string that
+`execute_tool` actually returned:
+
+```python
+if len(actions) > 0 and not has_observation(response):
+    response_for_log = response + "\n" + "\n".join(obs_lines)
+else:
+    response_for_log = response          # real tool output dropped
+```
+
+The consequence is visible in the saved trajectories. The notebook's retrieval
+tool is backed by eight hardcoded documents and always returns strings of the
+form `[1] (score=0.812) ...`, yet the recorded observations include
+`摘要：...`, `暂无相关医学资料`, `暂无相关信息` and `暂无相关文献找到` — none of
+which the retriever can emit. Those lines were generated by the model, not
+returned by a tool, and some final answers therefore contain drug information
+that is not present in the knowledge base at all.
+
+The scored metrics are unaffected: `tool_calls_valid` and `tool_calls_invalid`
+are incremented from the real `execute_tool` return value, not from the log. It
+is the displayed trajectories that are unreliable, not the tool-use numbers.
+
+**Observations are a subset of the final answer.** In the training trajectories
+the `Observation:` content is largely reproduced in the `Final Answer:` text, so
+the format rewards copying retrieved text forward rather than reasoning over it.
+
+**Scale.** Five evaluation queries, one greedy run, no seed, no repetitions. No
+confidence interval can be attached to any number in this repository.
 
 ---
 
@@ -337,9 +397,52 @@ These files should be regenerated locally if needed.
 
 ---
 
+## License and Attribution
+
+### This repository
+
+The code in this repository is licensed under the **Apache License 2.0**.
+See [`LICENSE`](LICENSE). Copyright 2026 Jiekang Yang.
+
+### Dataset
+
+Training and knowledge-base text derive from
+**[FreedomIntelligence/Huatuo26M-Lite](https://huggingface.co/datasets/FreedomIntelligence/Huatuo26M-Lite)**,
+released under the Apache License 2.0.
+
+> Li et al., *Huatuo-26M, a Large-scale Chinese Medical QA Dataset*,
+> [arXiv:2305.01526](https://arxiv.org/abs/2305.01526)
+
+Note on the upstream answers: in Huatuo26M-Lite the answer field is not the
+original physician reply. The upstream authors used ChatGPT to rewrite the
+original answers, so the text is model-rewritten medical content rather than
+verbatim clinical advice.
+
+What this repository does and does not carry:
+
+- `data/kb/kb_meta.json` contains **identifiers only** (`source_index`,
+  `chunk_id`). The upstream question and answer text was removed from it. Run
+  `scripts/rebuild_kb_text.py` to restore that text locally after regenerating
+  the dataset splits.
+- `data/agent/agent_train_seed.jsonl` and
+  `data/agent/manual_refine_candidates.jsonl` **do contain upstream
+  Huatuo26M-Lite question and answer text**, embedded in the ReAct trajectories
+  built for this project. It is redistributed here under the upstream
+  Apache-2.0 licence and the attribution above.
+
+### Backbone model
+
+**Qwen2.5-3B-Instruct** is released under the **Qwen Research License**, which
+restricts commercial use. Note that this differs from the rest of the Qwen2.5
+family: all Qwen2.5 open-weight models are Apache-2.0 **except the 3B and 72B
+variants**. Anyone reusing this project commercially must substitute a backbone
+whose licence permits it.
+
+---
+
 ## Author
 
-**Yang Jiekang**
+**Jiekang Yang**
 
 Shenzhen, China
 
